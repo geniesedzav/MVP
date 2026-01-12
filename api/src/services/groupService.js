@@ -1,5 +1,5 @@
-const prisma = require("../prismaClient");
-const { group_schema } = require("../validators/groupValidator");
+const prisma = require('../prismaClient');
+const { group_schema } = require('../validators/groupValidator');
 
 async function createGroup(rawData, currentUser) {
   const parsed = group_schema.parse(rawData);
@@ -7,22 +7,22 @@ async function createGroup(rawData, currentUser) {
   const { title, course, organization_id } = parsed;
 
   if (!currentUser) {
-    const err = new Error("Попытка несанкционированного доступа");
+    const err = new Error('Попытка несанкционированного доступа');
     err.status = 401;
-    err.publicMessage = "Нет авторизации";
+    err.publicMessage = 'Нет авторизации';
     throw err;
   }
 
   const { id: userId, role_id: roleId } = currentUser;
 
   const adminRole = await prisma.role.findFirst({
-    where: { title: "администратор" },
+    where: { title: 'администратор' },
   });
 
   if (roleId !== adminRole.id) {
-    const err = new Error("Попытка доступа с помощью другой роли");
+    const err = new Error('Попытка доступа с помощью другой роли');
     err.status = 403;
-    err.publicMessage = "Только администратор может создавать группы";
+    err.publicMessage = 'Только администратор может создавать группы';
     throw err;
   }
 
@@ -31,16 +31,16 @@ async function createGroup(rawData, currentUser) {
   });
 
   if (!organization) {
-    const err = new Error("Организация не найдена");
+    const err = new Error('Организация не найдена');
     err.status = 404;
-    err.publicMessage = "Организация не найдена";
+    err.publicMessage = 'Организация не найдена';
     throw err;
   }
 
   if (organization.owner_id !== userId) {
-    const err = new Error("Вы не являетесь владельцем этой организации");
+    const err = new Error('Вы не являетесь владельцем этой организации');
     err.status = 403;
-    err.publicMessage = "Вы не являетесь владельцем этой организации";
+    err.publicMessage = 'Вы не являетесь владельцем этой организации';
     throw err;
   }
 
@@ -61,4 +61,58 @@ async function createGroup(rawData, currentUser) {
   return group;
 }
 
-module.exports = { createGroup };
+async function getTeacherGroups(teacherId) {
+  // Проверка существования учителя
+  const teacher = await prisma.teacher.findUnique({
+    where: { id: teacherId },
+  });
+
+  if (!teacher) {
+    const err = new Error('Учитель не найден');
+    err.status = 404;
+    err.publicMessage = 'Учитель не найден';
+    throw err;
+  }
+
+  // Получение уникальных групп учителя
+  const teacherGroupsSubjects = await prisma.teacherGroupsSubject.findMany({
+    where: { teacher_id: teacherId },
+    include: {
+      group: {
+        select: {
+          id: true,
+          title: true,
+        },
+      },
+      subject: {
+        select: {
+          id: true,
+          title: true,
+        },
+      },
+    },
+  });
+
+  //Формиррование список групп учителя по уникальности
+  const groupsMap = new Map();
+
+  teacherGroupsSubjects.forEach(tgs => {
+    if (!groupsMap.has(tgs.group.id)) {
+      groupsMap.set(tgs.group.id, {
+        id: tgs.group.id,
+        title: tgs.group.title,
+        subjects: [],
+      });
+    }
+
+    groupsMap.get(tgs.group.id).subjects.push({
+      id: tgs.subject.id,
+      title: tgs.subject.title,
+    });
+  });
+
+  // Возращение массива
+  return Array.from(groupsMap.values());
+}
+
+module.exports = { createGroup, getTeacherGroups };

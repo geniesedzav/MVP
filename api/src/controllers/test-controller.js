@@ -1,160 +1,172 @@
 // controllers/test-controller.js
-const { PrismaClient } = require("@prisma/client");
-const { default: test } = require("node:test");
+const { PrismaClient } = require('@prisma/client');
+const { default: test } = require('node:test');
 const prisma = new PrismaClient();
 // path не нужен здесь для создания теста, но может понадобиться для других операций
 
 exports.createTest = async (req, res) => {
-  // 1. Получаем текстовые данные из req.body
+  // 1. Получаем данные из req.body
   const {
     title,
     description,
-    beginningDate,
-    endDate,
+    beginning_date, // Изменил naming на snake_case - как в БД
+    end_date,
     time,
-    groupId,
-    teacherId,
-    questions: questionsJson, // Получаем JSON строку с вопросами
+    subject_id, // Добавляем subject_id
+    group_ids, // Теперь это массив ID групп, например: "[1, 2, 3]"
+    questions: questionsJson,
   } = req.body;
-
-  // Или пустым [], если файлы не загружены
+  // 2. Получаем текущего пользователя из токена
+  const { id: userId } = req.user;
+  // 3. Находим учителя по user_id
+  const teacher = await prisma.teacher.findFirst({
+    where: { user_id: userId },
+  });
+  if (!teacher) {
+    return res.status(404).json({
+      message: 'Профиль учителя не найден',
+    });
+  }
+  const teacherId = teacher.id;
+  // 4. Обрабатываем файлы
   const files = req.files || [];
-  console.log(
-    "Полученные файлы:",
-    files.map((f) => ({ fieldname: f.fieldname, filename: f.filename }))
-  );
-
-  // 3. Обрабатываем файлы: находим обложку и файлы вопросов
   let coverImageUrl = null;
-  const questionImageFiles = {}; // Объект для хранения файлов вопросов { index: file }
-
-  files.forEach((file) => {
-    if (file.fieldname === "img") {
-      // Нашли обложку теста
-      coverImageUrl = `/img/${file.filename}`; // Путь для сохранения в БД и доступа с клиента
-      console.log(`Найдена обложка теста: ${coverImageUrl}`);
-    } else if (file.fieldname.startsWith("questionImage_")) {
-      // Нашли файл вопроса, извлекаем индекс из fieldname
-      try {
-        const index = parseInt(file.fieldname.split("_")[1], 10);
-        if (!isNaN(index)) {
-          questionImageFiles[index] = file; // Сохраняем файл по индексу
-          console.log(`Найден файл для вопроса ${index}: ${file.filename}`);
-        }
-      } catch (e) {
-        console.error(
-          `Ошибка извлечения индекса из fieldname: ${file.fieldname}`,
-          e
-        );
+  const questionImageFiles = {};
+  files.forEach(file => {
+    if (file.fieldname === 'img') {
+      coverImageUrl = `/img/${file.filename}`;
+    } else if (file.fieldname.startsWith('questionImage_')) {
+      const index = parseInt(file.fieldname.split('_')[1], 10);
+      if (!isNaN(index)) {
+        questionImageFiles[index] = file;
       }
     }
   });
-
-  // 4. Валидация и преобразование текстовых данных
-  const beginningdate = beginningDate ? new Date(beginningDate) : null;
-  const enddatetime = endDate ? new Date(endDate) : null;
-
-  const numericGroupId = parseInt(groupId, 10);
-  if (isNaN(numericGroupId)) {
-    return res.status(400).json({ message: "Неверный ID группы" });
-  }
-
-  const numericTeacherId = parseInt(teacherId, 10);
-  if (isNaN(numericTeacherId)) {
-    return res.status(400).json({ message: "Неверный ID учителя" });
-  }
-
+  // 5. Валидация дат
+  const beginningDate = beginning_date ? new Date(beginning_date) : null;
+  const endDate = end_date ? new Date(end_date) : null;
+  // 6. Валидация времени
   const numericTime = parseInt(time, 10);
   if (isNaN(numericTime) || numericTime < 0) {
-    return res.status(400).json({ message: "Неверное значение времени" });
+    return res.status(400).json({ message: 'Неверное значение времени' });
   }
-
-  // 5. Парсинг и валидация JSON строки с вопросами
-  let parsedQuestionsData;
+  // 7. Валидация subject_id
+  const numericSubjectId = parseInt(subject_id, 10);
+  if (isNaN(numericSubjectId)) {
+    return res.status(400).json({ message: 'Неверный ID предмета' });
+  }
+  // 8. Парсинг массива group_ids
+  let groupIdsArray;
   try {
-    if (!questionsJson || typeof questionsJson !== "string") {
-      throw new Error(
-        "Отсутствуют данные вопросов или неверный тип (ожидалась JSON строка)"
-      );
+    // group_ids приходит как строка JSON: "[1,2,3]"
+    groupIdsArray = JSON.parse(group_ids);
+
+    if (!Array.isArray(groupIdsArray) || groupIdsArray.length === 0) {
+      throw new Error('Массив групп пуст или невалиден');
     }
-    parsedQuestionsData = JSON.parse(questionsJson);
-    if (!Array.isArray(parsedQuestionsData)) {
-      throw new Error("Данные вопросов должны быть массивом");
-    }
-    // Дополнительная валидация структуры вопросов, если нужно
+    // Конвертируем в числа
+    groupIdsArray = groupIdsArray.map(id => {
+      const numId = parseInt(id, 10);
+      if (isNaN(numId)) throw new Error('Неверный ID группы');
+      return numId;
+    });
   } catch (error) {
-    console.error("Ошибка парсинга или валидации JSON вопросов:", error);
     return res.status(400).json({
-      message: "Неверный формат данных вопросов",
+      message: 'Неверный формат group_ids',
       error: error.message,
     });
   }
-
-  // 6. Создание записи в базе данных Prisma
+  // 9. Проверяем, что все выбранные группы принадлежат учителю
+  const teacherGroupsSubjects = await prisma.teacherGroupsSubject.findMany({
+    where: {
+      teacher_id: teacherId,
+      subject_id: numericSubjectId,
+      group_id: { in: groupIdsArray },
+    },
+  });
+  // Если количество найденных записей не совпадает с количеством выбранных групп,
+  // значит учитель пытается назначить тест на группу, к которой не привязан
+  if (teacherGroupsSubjects.length !== groupIdsArray.length) {
+    return res.status(403).json({
+      message: 'Вы выбрали группы, к которым не привязаны по данному предмету',
+    });
+  }
+  // 10. Парсинг вопросов
+  let parsedQuestionsData;
   try {
-    const test = await prisma.testTasks.create({
+    if (!questionsJson || typeof questionsJson !== 'string') {
+      throw new Error('Отсутствуют данные вопросов');
+    }
+    parsedQuestionsData = JSON.parse(questionsJson);
+    if (!Array.isArray(parsedQuestionsData)) {
+      throw new Error('Данные вопросов должны быть массивом');
+    }
+  } catch (error) {
+    return res.status(400).json({
+      message: 'Неверный формат данных вопросов',
+      error: error.message,
+    });
+  }
+  // 11. Создание теста в БД с использованием транзакции
+  try {
+    const test = await prisma.testTask.create({
       data: {
         title,
         description,
-        img: coverImageUrl, // Используем найденную обложку (или null)
-        beginningdate: beginningdate,
-        enddatetime: enddatetime,
+        img: coverImageUrl,
+        beginning_date: beginningDate,
+        end_date: endDate,
         time: numericTime,
-        groups: { connect: { id: numericGroupId } },
-        teacher: { connect: { id: numericTeacherId } },
-
-        // Создаем вопросы, используя текстовые данные и найденные файлы
+        teacher_id: teacherId, // Автоматически из токена!
+        subject_id: numericSubjectId,
+        // Создаем вопросы
         questions: {
           create: parsedQuestionsData.map((questionData, index) => {
-            // Ищем файл для текущего вопроса по индексу
             const questionFile = questionImageFiles[index];
-            const questionImageUrl = questionFile
-              ? `/img/${questionFile.filename}`
-              : null;
-            console.log(
-              `Для вопроса ${index} используется изображение: ${questionImageUrl}`
-            );
-
+            const questionImageUrl = questionFile ? `/img/${questionFile.filename}` : null;
             return {
               description: questionData.description,
-              img: questionImageUrl, // Ссылка на файл вопроса или null
+              img: questionImageUrl,
+              order_index: index,
+              question_type: questionData.question_type || 'single_choice',
+              complexity: questionData.complexity || 'medium',
               answers: {
-                create: questionData.answers.map((answer) => ({
+                create: questionData.answers.map((answer, answerIndex) => ({
                   text: answer.text,
-                  iscorrect: answer.isCorrect ?? false,
+                  is_correct: answer.isCorrect ?? false,
+                  order_index: answerIndex,
                 })),
               },
             };
           }),
         },
+        // Создаем связи с группами
+        test_assigned_groups: {
+          create: groupIdsArray.map(groupId => ({
+            group_id: groupId,
+          })),
+        },
       },
-      // Включаем связанные данные в ответ
       include: {
-        questions: { include: { answers: true } },
-        groups: true,
+        questions: {
+          include: { answers: true },
+        },
+        test_assigned_groups: {
+          include: { group: true },
+        },
         teacher: true,
+        subject: true,
       },
     });
-
     res.status(201).json({
-      message: "Тест успешно создан с вопросами и ответами",
+      message: 'Тест успешно создан',
       test,
     });
   } catch (error) {
-    console.error("Ошибка при создании теста в Prisma:", error);
-    if (error.code === "P2025") {
-      return res.status(404).json({
-        message: "Ошибка связи: Группа или Учитель с указанным ID не найдены.",
-        error: error.message,
-      });
-    }
+    console.error('Ошибка при создании теста:', error);
     res.status(500).json({
-      message: "Ошибка при создании теста на сервере",
-      // В разработке можно отправлять error.message, на проде лучше убрать
-      error:
-        process.env.NODE_ENV === "development"
-          ? error.message
-          : "Internal Server Error",
+      message: 'Ошибка при создании теста',
+      error: process.env.NODE_ENV === 'development' ? error.message : 'Internal Server Error',
     });
   }
 };
@@ -170,8 +182,8 @@ exports.getIdTest = async (req, res) => {
     });
     res.status(200).json(test);
   } catch (error) {
-    console.error("Ошибка при получении теста", error);
-    res.status(500).json({ message: "Ошибка при обработке запроса" });
+    console.error('Ошибка при получении теста', error);
+    res.status(500).json({ message: 'Ошибка при обработке запроса' });
   }
 };
 exports.getTest = async (req, res) => {
@@ -183,8 +195,8 @@ exports.getTest = async (req, res) => {
 
     res.status(200).json(test);
   } catch (error) {
-    console.error("Ошибка при получении теста", error);
-    res.status(500).json({ message: "Ошибка при получении теста" });
+    console.error('Ошибка при получении теста', error);
+    res.status(500).json({ message: 'Ошибка при получении теста' });
   }
 };
 
@@ -200,12 +212,12 @@ exports.getIdGroup = async (req, res) => {
       },
     });
     if (!group) {
-      return res.status(404).json({ message: "Группа не найдена" });
+      return res.status(404).json({ message: 'Группа не найдена' });
     }
     res.status(200).json(group);
   } catch (error) {
-    console.error("Ошибка при получении группы", error);
-    res.status(500).json({ message: "Ошибка при получении группы" });
+    console.error('Ошибка при получении группы', error);
+    res.status(500).json({ message: 'Ошибка при получении группы' });
   }
 };
 exports.getQuestions = async (req, res) => {
@@ -216,14 +228,12 @@ exports.getQuestions = async (req, res) => {
       where: { testtaskid: parseInt(testId, 10) },
     });
     if (!questions || questions.length === 0) {
-      return res
-        .status(404)
-        .json({ message: "Вопросы не найдены для данного теста" });
+      return res.status(404).json({ message: 'Вопросы не найдены для данного теста' });
     }
     res.status(200).json(questions);
   } catch (error) {
-    console.error("Ошибка при получении вопросов", error);
-    res.status(500).json({ message: "ошибка при обработки запроса" });
+    console.error('Ошибка при получении вопросов', error);
+    res.status(500).json({ message: 'ошибка при обработки запроса' });
   }
 };
 exports.getAnswer = async (req, res) => {
@@ -238,13 +248,11 @@ exports.getAnswer = async (req, res) => {
       },
     });
     if (answers.length === 0) {
-      return res
-        .status(404)
-        .json({ message: "Варианты ответа не найдены в вопросе" });
+      return res.status(404).json({ message: 'Варианты ответа не найдены в вопросе' });
     }
     res.status(200).json(answers);
   } catch (error) {
-    console.error("Ошибка при получении ответов", error);
-    res.status(500).json({ message: "Ошибка при обработки запроса" });
+    console.error('Ошибка при получении ответов', error);
+    res.status(500).json({ message: 'Ошибка при обработки запроса' });
   }
 };

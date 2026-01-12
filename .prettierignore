@@ -1,0 +1,38 @@
+# Dependencies
+node_modules/
+api/node_modules/
+app/node_modules/
+
+# Build outputs
+dist/
+build/
+api/dist/
+app/dist/
+
+# Logs
+*.log
+npm-debug.log*
+
+# Database
+*.db
+*.sqlite
+
+# Prisma
+api/prisma/migrations/
+
+# Git
+.git/
+
+# IDE
+.idea/
+.vscode/
+
+# Environment files
+.env
+.env.local
+.env.*.local
+
+# Lock files
+package-lock.json
+yarn.lock
+pnpm-lock.yaml

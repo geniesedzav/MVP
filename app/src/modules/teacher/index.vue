@@ -1,18 +1,18 @@
 <script setup>
-import { ref, onMounted } from "vue";
-import api from "@/http-common.js";
-
+import { ref, onMounted } from 'vue';
+import api from '@/http-common.js';
+import InitTeacherModal from './add-information-modal.vue';
 const isInitOpen = ref(false);
 
 async function loadTeacherState() {
   try {
-    const { data } = await api.get("/teacher/state");
+    const { data } = await api.get('/teacher/state');
 
     if (data.role === 3 && !data.teacherInitialized) {
       isInitOpen.value = true;
     }
   } catch (err) {
-    console.error("Ошибка загрузки состояния преподавателя", err);
+    console.error('Ошибка загрузки состояния преподавателя', err);
   }
 }
 
@@ -37,10 +37,12 @@ onMounted(async () => {
           <span class="body-b2">Главная страница</span>
         </div>
         <div class="item">
-          <span class="body-b2">Журнал</span>
+          <router-link class="body-b2" :to="`/teacher/${userId}/journal`">Журнал</router-link>
         </div>
         <div class="item">
-          <span class="body-b2">Конструктор теста</span>
+          <router-link class="body-b2" :to="`/teacher/${userId}/create-task`"
+            >Конструктор теста</router-link
+          >
         </div>
       </div>
     </nav>
@@ -56,9 +58,7 @@ onMounted(async () => {
               <span class="heading-h5">ГПОУ ЯО ЯКУиПТ</span>
             </div>
             <div class="tablet">
-              <span class="heading-h5"
-                >Московский госудаственный университет</span
-              >
+              <span class="heading-h5">Московский госудаственный университет</span>
             </div>
           </div>
         </div>

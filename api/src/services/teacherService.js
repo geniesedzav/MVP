@@ -92,10 +92,160 @@ async function getTeacherState(user) {
     teacherId: teacher?.id ?? null,
   };
 }
+// ========== ЖУРНАЛ: ПОЛУЧЕНИЕ ДАННЫХ ==========
+
+// Получить предметы учителя
+async function getTeacherSubjects(teacherId) {
+  const subjects = await prisma.teacherSubject.findMany({
+    where: { teacher_id: teacherId },
+    include: {
+      subject: true
+    }
+  });
+
+  return subjects.map(ts => ({
+    id: ts.subject.id,
+    title: ts.subject.title
+  }));
+}
+
+// Получить группы по предмету
+async function getTeacherGroups(teacherId, subjectId) {
+  const teacherGroups = await prisma.teacherGroupsSubject.findMany({
+    where: {
+      teacher_id: teacherId,
+      subject_id: subjectId
+    },
+    include: {
+      group: true
+    }
+  });
+
+  return teacherGroups.map(tgs => ({
+    id: tgs.group.id,
+    title: tgs.group.title,
+    courseCode: tgs.group.course_code
+  }));
+}
+
+// Получить студентов группы
+async function getGroupStudents(teacherId, groupId, subjectId) {
+  // Проверяем, что учитель ведет этот предмет у этой группы
+  const hasAccess = await prisma.teacherGroupsSubject.findFirst({
+    where: {
+      teacher_id: teacherId,
+      group_id: groupId,
+      subject_id: subjectId
+    }
+  });
+
+  if (!hasAccess) {
+    const err = new Error("У вас нет доступа к этой группе");
+    err.status = 403;
+    err.publicMessage = err.message;
+    throw err;
+  }
+
+  const studentGroups = await prisma.studentGroup.findMany({
+    where: { group_id: groupId },
+    include: {
+      student: true
+    },
+    orderBy: {
+      student: {
+        last_name: 'asc'
+      }
+    }
+  });
+
+  return studentGroups.map((sg, index) => ({
+    id: sg.student.id,
+    number: index + 1, // Порядковый номер для журнала
+    name: sg.student.name,
+    lastName: sg.student.last_name,
+    patronymic: sg.student.patronymic,
+    fullName: `${sg.student.last_name} ${sg.student.name} ${sg.student.patronymic}`
+  }));
+}
+
+// Получить оценки за месяц
+async function getGradesForMonth(teacherId, groupId, subjectId, month, year) {
+  // Определяем начало и конец месяца
+  const startDate = new Date(year, month - 1, 1);
+  const endDate = new Date(year, month, 0);
+
+  // Получаем студентов группы
+  const studentGroups = await prisma.studentGroup.findMany({
+    where: { group_id: groupId },
+    select: { student_id: true }
+  });
+
+  const studentIds = studentGroups.map(sg => sg.student_id);
+
+  // Получаем оценки
+  const grades = await prisma.grade.findMany({
+    where: {
+      teacher_id: teacherId,
+      subject_id: subjectId,
+      student_id: { in: studentIds },
+      date: {
+        gte: startDate,
+        lte: endDate
+      }
+    }
+  });
+
+  // Преобразуем в удобный формат: { studentId: { "2026-01-15": 5 } }
+  const gradesMap = {};
+  grades.forEach(grade => {
+    if (!gradesMap[grade.student_id]) {
+      gradesMap[grade.student_id] = {};
+    }
+    const dateKey = grade.date.toISOString().split('T')[0];
+    gradesMap[grade.student_id][dateKey] = grade.grade;
+  });
+
+  return gradesMap;
+}
+
+// Сохранить оценку
+async function saveGrade({ teacherId, studentId, subjectId, date, grade }) {
+  // Проверяем, есть ли уже оценка на эту дату
+  const existingGrade = await prisma.grade.findFirst({
+    where: {
+      teacher_id: teacherId,
+      student_id: studentId,
+      subject_id: subjectId,
+      date: date
+    }
+  });
+
+  if (existingGrade) {
+    // Обновляем существующую оценку
+    return await prisma.grade.update({
+      where: { id: existingGrade.id },
+      data: { grade }
+    });
+  } else {
+    // Создаем новую оценку
+    return await prisma.grade.create({
+      data: {
+        teacher_id: teacherId,
+        student_id: studentId,
+        subject_id: subjectId,
+        date: date,
+        grade: grade
+      }
+    });
+  }
+}
 
 module.exports = {
   initTeacher,
   getTeacherState,
+  getTeacherSubjects,
+  getTeacherGroups,
+  getGroupStudents,
+  getGradesForMonth,
+  saveGrade,
 };
-
-module.exports = { initTeacher, getTeacherState };

@@ -106,7 +106,8 @@ model Subject {
   organization           Organization           @relation(fields: [id_organization], references: [id])
   teacher_subjects       TeacherSubject[]
   teacher_groups_subject TeacherGroupsSubject[]
-
+  test_tasks             TestTask[]
+  grades                 Grade[]
   @@unique([title, id_organization])
   @@map("subjects")
 }
@@ -138,6 +139,7 @@ model TeacherGroupsSubject {
 model TestTask {
   id                   Int                 @id @default(autoincrement())
   teacher_id           Int
+  subject_id           Int
   title                String              @db.VarChar(100)
   description          String?             @db.VarChar(255)
   img                  String?             @db.VarChar(100)
@@ -148,7 +150,7 @@ model TestTask {
   questions            Question[]
   test_assigned_groups TestAssignedGroup[]
   grades               Grade[]
-
+  subject              Subject             @relation(fields: [subject_id], references: [id])
   @@map("test_tasks")
 }
 
@@ -192,11 +194,14 @@ model Grade {
   id         Int       @id @default(autoincrement())
   student_id Int
   teacher_id Int
+  subject_id Int 
   date       DateTime  @default(now()) @db.Date
   grade      Int
   test_id    Int?
+
   student    Student   @relation(fields: [student_id], references: [id])
   teacher    Teacher   @relation(fields: [teacher_id], references: [id])
+  subject Subject   @relation(fields: [subject_id], references: [id])
   test_task  TestTask? @relation(fields: [test_id], references: [id])
 
   @@map("grades")

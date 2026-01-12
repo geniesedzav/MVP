@@ -23,23 +23,24 @@
 
       <div class="content-button">
         <UiButton @click="sendForm"> Войти </UiButton>
-        <span class="body-b3">Нет аккаунта? <a href="">Регистрация</a></span>
+        <span class="body-b3">Нет аккаунта? <a href="/register">Регистрация</a></span>
       </div>
     </form>
   </div>
 </template>
 
 <script setup lang="ts">
-import { reactive } from "vue";
-import api from "@/http-common.js"; // axios instance
-import { useRouter } from "vue-router"; // навигация
-import UiInput from "@/components/ui/input.vue";
-import UiButton from "@/components/ui/button.vue";
-
+import { reactive } from 'vue';
+import api from '@/http-common.js'; // axios instance
+import { useRouter } from 'vue-router'; // навигация
+import UiInput from '@/components/ui/input.vue';
+import UiButton from '@/components/ui/button.vue';
+import { useToast } from 'vue-toastification';
+const toast = useToast();
 // 1. Создаём реактивный объект формы
 const form = reactive({
-  login: "",
-  password_hash: "",
+  login: '',
+  password_hash: '',
 });
 
 // 2. Получаем router (чтобы делать переходы)
@@ -51,16 +52,16 @@ async function sendForm(event: Event) {
 
   try {
     // 4. Запрос на API
-    const response = await api.post("/auth/login", {
+    const response = await api.post('/auth/login', {
       login: form.login,
       password: form.password,
     });
 
     const { user, token } = response.data;
 
-    localStorage.setItem("token", token);
-    localStorage.setItem("userid", user.id);
-    localStorage.setItem("role_id", user.role_id);
+    localStorage.setItem('token', token);
+    localStorage.setItem('userid', user.id);
+    localStorage.setItem('role_id', user.role_id);
 
     switch (user.role_id) {
       case 1: // студент
@@ -76,17 +77,17 @@ async function sendForm(event: Event) {
         break;
 
       default:
-        router.push("/login");
+        router.push('/login');
     }
 
-    console.log("Ответ сервера:", response.data);
-
+    console.log('Ответ сервера:', response.data);
     // 🎯 здесь позже добавим:
     // - сохранение токена
     // - role redirect
     // - обработку ошибок
   } catch (error) {
-    console.error("Ошибка логина:", error);
+    console.error('Ошибка логина:', error);
+    toast.error('Ошибка при входе: ' + (error.response?.data?.message || error.message));
   }
 }
 </script>

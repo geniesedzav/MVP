@@ -102,24 +102,32 @@
         </div>
       </div>
     </section>
-    <EditTeacherModal
-      v-if="isEditOpen"
-      :teacher="selectedTeacher"
-      :admin-id="Number(adminId)"
-      @saved="onTeacherUpdated"
-      @close="isEditOpen = false"
-    />
-    <SubjectsModal
-      v-if="isSubjectsOpen"
-      :subjects="subjects"
-      :admin-id="Number(adminId)"
-      @close="isSubjectsOpen = false"
-      @saved="onSubjectsSaved"
-    />
+    
+<Transition :duration="200">
+  <EditTeacherModal
+    v-if="isEditOpen"
+    :teacher="selectedTeacher"
+    :admin-id="Number(adminId)"
+    @saved="onTeacherUpdated"
+    @close="isEditOpen = false"
+  />
+</Transition>
+<Transition
+ Transition :duration="200"
+>
+  <SubjectsModal
+    v-if="isSubjectsOpen"
+    :subjects="subjects"
+    :admin-id="Number(adminId)"
+    @close="isSubjectsOpen = false"
+    @saved="onSubjectsSaved"
+  />
+</Transition>
   </div>
 </template>
 <style scoped src="@/assets/styles/roles/admin/index.css"></style>
 <script setup>
+import 'animate.css';
 import { onMounted, ref, computed } from "vue";
 import { useRoute } from "vue-router";
 import api from "@/http-common.js";
