@@ -78,6 +78,7 @@ model Teacher {
 model Group {
   id                     Int                    @id @default(autoincrement())
   title                  String                 @db.VarChar(6)
+  course                 Int?   
   course_code            String?                @db.VarChar(16)
   organization_id        Int
   organization           Organization           @relation(fields: [organization_id], references: [id])

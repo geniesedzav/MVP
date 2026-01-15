@@ -42,6 +42,12 @@ const routes = [
     component: () => import('@/modules/admin/index.vue'),
     meta: { role: 2 },
   },
+  {
+    path: '/admin/:id/students_groups',
+    name: 'students_groups',
+    component: () => import('@/modules/admin/students_groups.vue'),
+    meta: { role: 2 },
+  },
 ];
 const router = createRouter({
   history: createWebHistory(),
